@@ -1,0 +1,37 @@
+name: Preflight Eval Spec Linter
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-eval-spec:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run preflight_linter.py
+        run: |
+          python3 preflight_linter.py sample_eval_spec.json > lint_report.json
+          cat lint_report.json
+          python3 - <<'EOF'
+          import json, sys
+          with open("lint_report.json") as f:
+              report = json.load(f)
+          blocking = [
+              item for item in report.get("findings", [])
+              if item.get("severity") in {"CRITICAL", "HIGH"}
+          ]
+          if blocking:
+              print(f"\nBlocked: {len(blocking)} CRITICAL/HIGH findings.")
+              sys.exit(1)
+          print("\nPassed: no CRITICAL/HIGH findings.")
+          EOF
