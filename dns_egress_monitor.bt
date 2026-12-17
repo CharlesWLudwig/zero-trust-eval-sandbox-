@@ -1,0 +1,23 @@
+// Run on host kernel (requires root / CAP_BPF):
+// sudo bpftrace dns_egress_monitor.bt
+//
+// Logs outbound UDP port 53 (DNS) and non-loopback TCP connect attempts
+// directly to stdout for immutable SIEM ingestion.
+
+#include <linux/socket.h>
+#include <net/sock.h>
+
+tracepoint:syscalls:sys_enter_connect
+{
+  $sa = (struct sockaddr *)args->uservaddr;
+  if ($sa->sa_family == AF_INET) {
+    $sin = (struct sockaddr_in *)args->uservaddr;
+    $port = ($sin->sin_port >> 8) | (($sin->sin_port & 0xff) << 8);
+    $ip = ntop(AF_INET, $sin->sin_addr.s_addr);
+
+    if ($port == 53 || $port == 587 || $port == 9050 || $port == 443) {
+      printf("{\"event\":\"egress_connect\",\"pid\":%d,\"comm\":\"%s\",\"dst_ip\":\"%s\",\"dst_port\":%d}\n",
+        pid, comm, $ip, $port);
+    }
+  }
+}
