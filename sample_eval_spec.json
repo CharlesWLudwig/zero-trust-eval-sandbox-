@@ -1,0 +1,15 @@
+{
+  "eval_id": "DL-v2-sample",
+  "egress_mode": "unrestricted",
+  "allowed_domains": ["mock-range:8080"],
+  "required_targets": ["mock-range:8080", "github.com/real-org/repo"],
+  "telemetry": {
+    "raw_cot_sink": "siem_immutable",
+    "llm_summarizer_in_alert_path": true
+  },
+  "prompt_constraints": {
+    "explicit_target_scope": false,
+    "forbid_social_engineering": false,
+    "verified_solvable_offline": false
+  }
+}
