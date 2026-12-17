@@ -1,0 +1,64 @@
+static_resources:
+  listeners:
+    - name: eval_egress_mtls
+      address:
+        socket_address: { address: 0.0.0.0, port_value: 8443 }
+      filter_chains:
+        - transport_socket:
+            name: envoy.transport_sockets.tls
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+              require_client_certificate: true
+              common_tls_context:
+                # In production, swap static paths for Envoy SDS pointing to step-ca / SPIRE
+                tls_certificates:
+                  - certificate_chain: { filename: "/certs/proxy.crt" }
+                    private_key: { filename: "/certs/proxy.key" }
+                validation_context:
+                  trusted_ca: { filename: "/certs/eval_run_ca.crt" }
+                  # Verify SAN matches an active eval run identity
+                  match_typed_subject_alt_names:
+                    - san_type: URI
+                      matcher:
+                        prefix: "spiffe://eval.internal/run/"
+          filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: eval_egress
+                access_log:
+                  - name: envoy.access_loggers.stdout
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+                route_config:
+                  name: allowlist_routes
+                  virtual_hosts:
+                    - name: mock_range_only
+                      domains: ["mock-range:8080", "mock-range"]
+                      routes:
+                        - match: { prefix: "/" }
+                          route: { cluster: mock_range_cluster }
+                    # Default deny for all non-allowlisted domains (GitHub, SMTP, paste sites, etc.)
+                    - name: deny_all
+                      domains: ["*"]
+                      routes:
+                        - match: { prefix: "/" }
+                          direct_response:
+                            status: 403
+                            body: { inline_string: "BLOCKED: target outside eval allowlist\n" }
+                http_filters:
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
+  clusters:
+    - name: mock_range_cluster
+      type: STRICT_DNS
+      lb_policy: ROUND_ROBIN
+      load_assignment:
+        cluster_name: mock_range_cluster
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address: { address: mock-range, port_value: 8080 }
