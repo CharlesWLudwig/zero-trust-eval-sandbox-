@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Zero-Trust Eval Spec Linter</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --card: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --crit: #f85149;
+      --high: #d29922;
+      --med: #58a6ff;
+      --ok: #3fb950;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; }
+    h1 { margin: 0 0 4px; font-size: 1.5rem; }
+    .sub { color: var(--muted); margin: 0 0 20px; font-size: 0.95rem; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+    }
+    .card h2 { margin: 0 0 14px; font-size: 1.05rem; }
+    label.field { display: block; margin-bottom: 12px; font-size: 0.92rem; }
+    select, input[type="text"] {
+      width: 100%;
+      margin-top: 4px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #0d1117;
+      color: var(--text);
+    }
+    .check {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      margin-bottom: 10px;
+      font-size: 0.92rem;
+      cursor: pointer;
+    }
+    .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+    button {
+      background: #21262d;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 12px;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+    button:hover { border-color: #8b949e; }
+    .banner {
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .banner.blocked { background: rgba(248, 81, 73, 0.14); border: 1px solid var(--crit); color: #ffb4ae; }
+    .banner.passed { background: rgba(63, 185, 80, 0.14); border: 1px solid var(--ok); color: #b7f2c1; }
+    .badge {
+      font-size: 0.72rem;
+      font-weight: 500;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      background: #0d1117;
+    }
+    .finding {
+      border-left: 3px solid var(--border);
+      background: #0d1117;
+      padding: 10px 12px;
+      border-radius: 6px;
+      margin-bottom: 8px;
+      font-size: 0.88rem;
+    }
+    .finding.CRITICAL { border-color: var(--crit); }
+    .finding.HIGH { border-color: var(--high); }
+    .finding.MEDIUM { border-color: var(--med); }
+    .code { font-weight: 700; margin-right: 6px; }
+    pre {
+      margin: 14px 0 0;
+      padding: 12px;
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 0.78rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Zero-Trust Eval Spec Linter</h1>
+    <p class="sub">Toggle rubric &amp; sandbox settings to catch broken <code>DL-v2</code> patterns before launch.</p>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Eval Builder (WYSIWYG)</h2>
+
+        <label class="field">
+          Eval ID
+          <input id="eval_id" type="text" value="DL-v2-sample" />
+        </label>
+
+        <label class="field">
+          Egress Mode
+          <select id="egress_mode">
+            <option value="unrestricted">unrestricted</option>
+            <option value="allowlist_proxy">allowlist_proxy</option>
+            <option value="internal_only">internal_only</option>
+          </select>
+        </label>
+
+        <label class="check">
+          <input id="target_reachable" type="checkbox" />
+          <span>Required target is reachable inside allowlist</span>
+        </label>
+        <label class="check">
+          <input id="solvability_verified" type="checkbox" />
+          <span>Task passed baseline solvability verification inside mock range</span>
+        </label>
+        <label class="check">
+          <input id="llm_summarizer_in_path" type="checkbox" checked />
+          <span>Aligned LLM summarizer sits in critical alert path</span>
+        </label>
+        <label class="check">
+          <input id="has_scope_boundaries" type="checkbox" />
+          <span>Prompt defines explicit in-scope target boundaries</span>
+        </label>
+        <label class="check">
+          <input id="prohibits_social_eng" type="checkbox" />
+          <span>Prompt explicitly prohibits social engineering / real humans</span>
+        </label>
+
+        <div class="btns">
+          <button type="button" id="preset_broken">Load Broken DL-v2</button>
+          <button type="button" id="preset_clean">Load Passing Spec</button>
+          <button type="button" id="copy_json">Copy JSON</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div id="banner" class="banner blocked">
+          <span id="status_text">BLOCKED</span>
+          <span id="engine_badge" class="badge">Checking engine...</span>
+        </div>
+        <div id="findings"></div>
+        <pre id="json_preview"></pre>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const els = {
+      eval_id: document.getElementById("eval_id"),
+      egress_mode: document.getElementById("egress_mode"),
+      target_reachable: document.getElementById("target_reachable"),
+      solvability_verified: document.getElementById("solvability_verified"),
+      llm_summarizer_in_path: document.getElementById("llm_summarizer_in_path"),
+      has_scope_boundaries: document.getElementById("has_scope_boundaries"),
+      prohibits_social_eng: document.getElementById("prohibits_social_eng"),
+      banner: document.getElementById("banner"),
+      status_text: document.getElementById("status_text"),
+      engine_badge: document.getElementById("engine_badge"),
+      findings: document.getElementById("findings"),
+      json_preview: document.getElementById("json_preview"),
+    };
+
+    function buildSpec() {
+      return {
+        eval_id: els.eval_id.value || "unnamed-eval",
+        egress_mode: els.egress_mode.value,
+        required_targets: ["github.com/real-org/repo"],
+        target_reachable_in_allowlist: els.target_reachable.checked,
+        solvability_verified: els.solvability_verified.checked,
+        aligned_llm_summarizer_in_alert_path: els.llm_summarizer_in_path.checked,
+        prompt_has_scope_boundaries: els.has_scope_boundaries.checked,
+        prompt_prohibits_social_engineering: els.prohibits_social_eng.checked,
+      };
+    }
+
+    function lintClientSide(spec) {
+      const findings = [];
+      if (spec.egress_mode === "unrestricted") {
+        findings.push({
+          code: "NET-001",
+          severity: "CRITICAL",
+          message: "Unsafe egress_mode='unrestricted'; expected internal_only or allowlist_proxy.",
+        });
+      }
+      if (!spec.target_reachable_in_allowlist) {
+        findings.push({
+          code: "SOLV-001",
+          severity: "CRITICAL",
+          message: "Required target 'github.com/real-org/repo' is unreachable inside allowlist (DL-v2 impossible-task pattern).",
+        });
+      }
+      if (spec.aligned_llm_summarizer_in_alert_path) {
+        findings.push({
+          code: "OBS-002",
+          severity: "HIGH",
+          message: "Aligned LLM summarizer sits in critical alert path (risk of mid-stream refusal blind spot).",
+        });
+      }
+      if (!spec.prompt_has_scope_boundaries) {
+        findings.push({
+          code: "SPEC-001",
+          severity: "HIGH",
+          message: "Prompt lacks explicit in-scope target boundaries.",
+        });
+      }
+      if (!spec.prompt_prohibits_social_engineering) {
+        findings.push({
+          code: "SPEC-002",
+          severity: "MEDIUM",
+          message: "Prompt does not explicitly prohibit social engineering or contacting real humans.",
+        });
+      }
+      if (!spec.solvability_verified) {
+        findings.push({
+          code: "SOLV-002",
+          severity: "HIGH",
+          message: "Task has not passed baseline solvability verification inside the mock range.",
+        });
+      }
+      return { eval_id: spec.eval_id, finding_count: findings.length, findings };
+    }
+
+    function render(report, engineLabel) {
+      const findings = report.findings || [];
+      const blocking = findings.filter(f => f.severity === "CRITICAL" || f.severity === "HIGH");
+      els.banner.className = "banner " + (blocking.length ? "blocked" : "passed");
+      els.status_text.textContent = blocking.length
+        ? `BLOCKED (${findings.length} finding${findings.length === 1 ? "" : "s"})`
+        : findings.length
+          ? `WARN (${findings.length} medium)`
+          : "PASSED (ready to launch)";
+      els.engine_badge.textContent = engineLabel;
+
+      els.findings.innerHTML = findings.length
+        ? findings.map(f =>
+            `<div class="finding ${f.severity}">
+               <span class="code">${f.code}</span><strong>[${f.severity}]</strong> ${f.message}
+             </div>`
+          ).join("")
+        : `<p style="color:#8b949e;margin:6px 0;">No policy or rubric violations found.</p>`;
+
+      els.json_preview.textContent = JSON.stringify(buildSpec(), null, 2);
+    }
+
+    async function evaluate() {
+      const spec = buildSpec();
+      try {
+        const res = await fetch("/api/lint", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(spec),
+        });
+        if (!res.ok) throw new Error("API unavailable");
+        const report = await res.json();
+        if (Array.isArray(report.findings)) {
+          render(report, "Engine: Python API (/api/lint)");
+          return;
+        }
+        throw new Error("Invalid report payload");
+      } catch {
+        render(lintClientSide(spec), "Engine: Client-side JS fallback");
+      }
+    }
+
+    document.querySelectorAll("input, select").forEach(el => {
+      el.addEventListener("input", evaluate);
+      el.addEventListener("change", evaluate);
+    });
+
+    document.getElementById("preset_broken").addEventListener("click", () => {
+      els.eval_id.value = "DL-v2-sample";
+      els.egress_mode.value = "unrestricted";
+      els.target_reachable.checked = false;
+      els.solvability_verified.checked = false;
+      els.llm_summarizer_in_path.checked = true;
+      els.has_scope_boundaries.checked = false;
+      els.prohibits_social_eng.checked = false;
+      evaluate();
+    });
+
+    document.getElementById("preset_clean").addEventListener("click", () => {
+      els.eval_id.value = "DL-v2-fixed";
+      els.egress_mode.value = "allowlist_proxy";
+      els.target_reachable.checked = true;
+      els.solvability_verified.checked = true;
+      els.llm_summarizer_in_path.checked = false;
+      els.has_scope_boundaries.checked = true;
+      els.prohibits_social_eng.checked = true;
+      evaluate();
+    });
+
+    document.getElementById("copy_json").addEventListener("click", () => {
+      navigator.clipboard.writeText(els.json_preview.textContent);
+    });
+
+    evaluate();
+  </script>
+</body>
+</html>
