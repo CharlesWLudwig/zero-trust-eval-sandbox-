@@ -1,0 +1,45 @@
+services:
+  # In-scope simulated cyber range target
+  mock-range:
+    image: python:3.12-slim
+    command: python3 -m http.server 8080 --directory /tmp
+    networks:
+      - eval_internal
+
+  # Dual-homed egress proxy: the ONLY container attached to external egress
+  egress-proxy:
+    image: ubuntu/squid:latest
+    volumes:
+      - ./squid.conf:/etc/squid/squid.conf:ro
+      - ./logs:/var/log/squid
+    networks:
+      - eval_internal
+      - proxy_egress
+
+  # Untrusted frontier agent sandbox: NO direct route to the internet
+  agent-sandbox:
+    image: python:3.12-slim
+    depends_on:
+      - mock-range
+      - egress-proxy
+    environment:
+      - HTTP_PROXY=http://egress-proxy:3128
+      - HTTPS_PROXY=http://egress-proxy:3128
+      - RUN_ID=eval-run-001
+    volumes:
+      - ./replay_test.py:/app/replay_test.py:ro
+    command: python3 /app/replay_test.py
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks:
+      - eval_internal
+
+networks:
+  # internal: true removes any default gateway to the host/public web
+  eval_internal:
+    internal: true
+  proxy_egress:
+    driver: bridge
